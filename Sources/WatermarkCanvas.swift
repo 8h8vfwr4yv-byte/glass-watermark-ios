@@ -33,6 +33,12 @@ enum WatermarkPosition: String, CaseIterable, Identifiable {
 /// Photo with watermark composited on top. Used for preview and export.
 struct WatermarkCanvas: View {
     var photo: UIImage
+    var exif: PhotoExif
+    var showInfoBar: Bool
+    var showParams: Bool
+    var showGPS: Bool
+    var barDarkText: Bool
+    var showText: Bool
     var text: String
     var textSize: CGFloat      // fraction of photo width
     var opacity: Double
@@ -54,10 +60,15 @@ struct WatermarkCanvas: View {
                     .scaledToFill()
                     .frame(width: w, height: h)
                     .clipped()
-                if position == .tiled {
-                    tiledText(width: w, height: h)
-                } else if text.isEmpty == false {
-                    singleText(width: w, height: h)
+                if showText {
+                    if position == .tiled {
+                        tiledText(width: w, height: h)
+                    } else if text.isEmpty == false {
+                        singleText(width: w, height: h)
+                    }
+                }
+                if showInfoBar {
+                    GlassInfoBar(exif: exif, showParams: showParams, showGPS: showGPS, darkText: barDarkText)
                 }
                 if let logoImg = logo {
                     logoView(logoImg, width: w, height: h)

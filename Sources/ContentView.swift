@@ -2,10 +2,23 @@ import SwiftUI
 import PhotosUI
 import Photos
 
+enum WatermarkMode: String, CaseIterable, Identifiable {
+    case infoBar = "信息栏"
+    case textMark = "文字水印"
+    case both = "都要"
+
+    var id: String { rawValue }
+}
+
 struct ContentView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
 
     @State private var photo: UIImage?
+    @State private var exif = PhotoExif()
+    @State private var mode: WatermarkMode = .infoBar
+    @State private var showParams = true
+    @State private var showGPS = true
+    @State private var barDarkText = false
     @State private var logo: UIImage?
     @State private var text: String = "© Kevin"
     @State private var textSize: Double = 0.07
@@ -63,7 +76,7 @@ struct ContentView: View {
             }
             .photosPicker(isPresented: $showPhotoPicker, selection: $photoItem, matching: .images)
             .photosPicker(isPresented: $showLogoPicker, selection: $logoItem, matching: .images)
-            .onChange(of: photoItem) { _, item in load(item, into: \.photo) }
+            .onChange(of: photoItem) { _, item in loadPhoto(item) }
             .onChange(of: logoItem) { _, item in load(item, into: \.logo) }
             .alert("完成", isPresented: Binding(
                 get: { savedMessage != nil },
@@ -85,6 +98,12 @@ struct ContentView: View {
         Group {
             if let img = photo {
                 WatermarkCanvas(photo: img,
+                                exif: exif,
+                                showInfoBar: mode == .infoBar || mode == .both,
+                                showParams: showParams,
+                                showGPS: showGPS,
+                                barDarkText: barDarkText,
+                                showText: mode == .textMark || mode == .both,
                                 text: text,
                                 textSize: CGFloat(textSize),
                                 opacity: opacity,
@@ -122,6 +141,27 @@ struct ContentView: View {
             }
             .buttonStyle(.glassProminent)
 
+            sectionCard(title: "水印样式", icon: "rectangle.bottomthird.inset.filled") {
+                Picker("样式", selection: $mode) {
+                    ForEach(WatermarkMode.allCases) { m in
+                        Text(m.rawValue).tag(m)
+                    }
+                }
+                .pickerStyle(.segmented)
+            }
+
+            if mode == .infoBar || mode == .both {
+                sectionCard(title: "玻璃信息栏", icon: "info.circle") {
+                    Toggle("显示拍摄参数", isOn: $showParams)
+                    Toggle("显示 GPS 坐标", isOn: $showGPS)
+                    Toggle("深色文字", isOn: $barDarkText)
+                    Text("机型、时间、参数和坐标自动从照片 EXIF 读取。")
+                        .font(.footnote)
+                        .foregroundStyle(Color.secondary)
+                }
+            }
+
+            if mode == .textMark || mode == .both {
             sectionCard(title: "文字水印", icon: "textformat") {
                 TextField("水印文字", text: $text)
                     .textFieldStyle(.roundedBorder)
@@ -130,6 +170,7 @@ struct ContentView: View {
                 sliderRow(label: "旋转", value: $rotation, range: -45...45)
                 Toggle("黑色文字", isOn: $useBlackText)
                 positionPicker(selection: $position)
+            }
             }
 
             sectionCard(title: "图片水印（可选）", icon: "photo") {
@@ -225,6 +266,20 @@ struct ContentView: View {
         }
     }
 
+    private func loadPhoto(_ item: PhotosPickerItem?) {
+        guard let item else { return }
+        Task {
+            if let data = try? await item.loadTransferable(type: Data.self),
+               let img = UIImage(data: data) {
+                let parsed = ExifReader.read(from: data)
+                await MainActor.run {
+                    photo = img
+                    exif = parsed
+                }
+            }
+        }
+    }
+
     private func load(_ item: PhotosPickerItem?, into keyPath: ReferenceWritableKeyPath<ContentView, UIImage?>) {
         guard let item else { return }
         Task {
@@ -239,6 +294,12 @@ struct ContentView: View {
     private func renderCanvas() -> UIImage? {
         guard let img = photo else { return nil }
         let canvas = WatermarkCanvas(photo: img,
+                                     exif: exif,
+                                     showInfoBar: mode == .infoBar || mode == .both,
+                                     showParams: showParams,
+                                     showGPS: showGPS,
+                                     barDarkText: barDarkText,
+                                     showText: mode == .textMark || mode == .both,
                                      text: text,
                                      textSize: CGFloat(textSize),
                                      opacity: opacity,
